@@ -1,0 +1,248 @@
+
+name: STL MODS APK BUILDER
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Locate Android SDK
+        shell: bash
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -z "$SDK" ]; then
+            echo "ERROR: Android SDK not found"
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+
+          SDKMANAGER=$(find "$SDK/cmdline-tools" -name sdkmanager -type f | head -n 1)
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found"
+            exit 1
+          fi
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+      - name: Generate Android project
+        shell: bash
+        run: |
+          mkdir -p build-project/app/src/main/java/com/stlmods/app
+
+          cat > build-project/settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+
+          rootProject.name = "STL-MODS"
+          include ':app'
+          EOF
+
+          cat > build-project/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.7.3' apply false
+          }
+          EOF
+
+          cat > build-project/gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          EOF
+
+          cat > build-project/app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.stlmods.app'
+              compileSdk 35
+
+              defaultConfig {
+                  applicationId 'com.stlmods.app'
+                  minSdk 23
+                  targetSdk 28
+                  versionCode 1
+                  versionName '1.0'
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          EOF
+
+          cat > build-project/app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:allowBackup="false"
+                  android:label="STL MODS"
+                  android:theme="@android:style/Theme.Material.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > build-project/app/src/main/java/com/stlmods/app/MainActivity.java <<'EOF'
+          package com.stlmods.app;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.graphics.Color;
+          import android.graphics.Typeface;
+          import android.view.Gravity;
+          import android.widget.LinearLayout;
+          import android.widget.ScrollView;
+          import android.widget.TextView;
+          import android.widget.Switch;
+
+          public class MainActivity extends Activity {
+
+              private int dp(float value) {
+                  return (int)(value * getResources().getDisplayMetrics().density);
+              }
+
+              private TextView text(String value, int size) {
+                  TextView view = new TextView(this);
+                  view.setText(value);
+                  view.setTextSize(size);
+                  view.setTextColor(Color.WHITE);
+                  return view;
+              }
+
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+
+                  getWindow().setStatusBarColor(Color.rgb(8, 18, 12));
+                  getWindow().setNavigationBarColor(Color.BLACK);
+
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setPadding(dp(20), dp(28), dp(20), dp(20));
+                  root.setBackgroundColor(Color.rgb(8, 18, 12));
+
+                  ScrollView scroll = new ScrollView(this);
+                  LinearLayout content = new LinearLayout(this);
+                  content.setOrientation(LinearLayout.VERTICAL);
+
+                  TextView title = text("STL MODS", 30);
+                  title.setTypeface(null, Typeface.BOLD);
+                  title.setTextColor(Color.rgb(80, 255, 130));
+                  content.addView(title);
+
+                  TextView subtitle = text(
+                      "STICK WAR LEGACY - CONTROL PANEL", 12);
+                  subtitle.setPadding(0, dp(5), 0, dp(24));
+                  content.addView(subtitle);
+
+                  String[] options = {
+                      "Hiệu ứng giao diện",
+                      "Bảng điều khiển",
+                      "Thông báo trạng thái",
+                      "Chế độ tiết kiệm pin",
+                      "Hiển thị thông tin ứng dụng",
+                      "Giao diện tối"
+                  };
+
+                  for (String option : options) {
+                      Switch item = new Switch(this);
+                      item.setText(option);
+                      item.setTextColor(Color.WHITE);
+                      item.setTextSize(15);
+                      item.setPadding(dp(12), dp(14), dp(12), dp(14));
+                      item.setBackgroundColor(Color.rgb(19, 38, 26));
+                      LinearLayout.LayoutParams params =
+                          new LinearLayout.LayoutParams(
+                              -1, -2);
+                      params.setMargins(0, 0, 0, dp(10));
+                      content.addView(item, params);
+                  }
+
+                  TextView note = text(
+                      "STL MODS UI DEMO\\nCác công tắc hiện chỉ là giao diện minh họa. "
+                      + "Ứng dụng chưa thay đổi dữ liệu hoặc bộ nhớ của game.",
+                      12);
+                  note.setTextColor(Color.LTGRAY);
+                  note.setPadding(0, dp(20), 0, dp(10));
+                  content.addView(note);
+
+                  scroll.addView(content);
+                  root.addView(scroll);
+                  setContentView(root);
+              }
+          }
+          EOF
+
+      - name: Build APK
+        run: gradle -p build-project assembleDebug --stacktrace
+
+      - name: Verify APK
+        shell: bash
+        run: |
+          APK="build-project/app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -f "$APK" ]; then
+            echo "ERROR: APK was not generated"
+            exit 1
+          fi
+          ls -lh "$APK"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: STL-MODS-APK
+          path: build-project/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
